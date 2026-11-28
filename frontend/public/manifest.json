@@ -1,0 +1,10 @@
+{
+  "name": "Voice Task PWA",
+  "short_name": "VoiceTasks",
+  "description": "Multilingual voice-first task capture and tracking for teams and frontline workers.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#111111",
+  "icons": []
+}

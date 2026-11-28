@@ -1,0 +1,16 @@
+fastapi>=0.115.5
+uvicorn[standard]>=0.32.1
+websockets>=14.1
+python-multipart>=0.0.17
+aiosqlite>=0.20.0
+pydantic>=2.10.2
+pydantic-settings>=2.6.1
+faster-whisper>=1.2.1
+ctranslate2>=4.5.0
+metaphone>=0.6
+rapidfuzz>=3.10.1
+langgraph>=0.2.53
+langchain-core>=0.3.21
+numpy>=1.26.4
+soundfile>=0.12.1
+httpx>=0.28.0
