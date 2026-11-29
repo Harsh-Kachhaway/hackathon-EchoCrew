@@ -81,8 +81,8 @@ async def claim_invite(payload: InviteClaimRequest, db: aiosqlite.Connection = D
     avatar = "".join(p[0].upper() for p in parts[:2]) or "WK"
 
     await db.execute(
-        "INSERT INTO users (id, name, role, preferred_lang, status, avatar_tag) VALUES (?, ?, ?, ?, 'pending', ?)",
-        (user_id, name, inv["role"], payload.preferred_lang or "hi", avatar),
+        "INSERT INTO users (id, username, password, name, role, preferred_lang, status, avatar_tag) VALUES (?, ?, 'password123', ?, ?, ?, 'pending', ?)",
+        (user_id, user_id, name, inv["role"], payload.preferred_lang or "hi", avatar),
     )
 
     p1, p2 = doublemetaphone(name.lower())

@@ -1,4 +1,4 @@
-// Typed-style JS API client, WebSocket alert subscription, and per-tab user session helper
+// API client, WebSocket alert subscription, and per-tab login session helpers
 
 const BACKEND_BASE =
   typeof window !== "undefined" && process.env.NEXT_PUBLIC_API_URL
@@ -6,23 +6,48 @@ const BACKEND_BASE =
     : "http://localhost:8000";
 
 export function getActiveUserId() {
-  if (typeof window === "undefined") return "manager";
-  const params = new URLSearchParams(window.location.search);
-  const fromQuery = params.get("user");
-  if (fromQuery) {
-    window.sessionStorage.setItem("active_user_id", fromQuery);
-    return fromQuery;
-  }
-  const fromTab = window.sessionStorage.getItem("active_user_id");
-  return fromTab || "manager";
+  if (typeof window === "undefined") return "";
+  return window.sessionStorage.getItem("active_user_id") || "";
 }
 
-export function setActiveUserId(userId) {
+export function getActiveUserRole() {
+  if (typeof window === "undefined") return "";
+  return window.sessionStorage.getItem("active_user_role") || "";
+}
+
+export function setActiveSession(user) {
+  if (typeof window === "undefined" || !user) return;
+  window.sessionStorage.setItem("active_user_id", user.id);
+  window.sessionStorage.setItem("active_user_role", user.role);
+  window.sessionStorage.setItem("active_user_name", user.name);
+  window.sessionStorage.setItem("active_user_lang", user.preferred_lang || "en");
+}
+
+export function clearActiveSession() {
   if (typeof window === "undefined") return;
-  window.sessionStorage.setItem("active_user_id", userId);
-  const url = new URL(window.location.href);
-  url.searchParams.set("user", userId);
-  window.history.replaceState({}, "", url.toString());
+  window.sessionStorage.removeItem("active_user_id");
+  window.sessionStorage.removeItem("active_user_role");
+  window.sessionStorage.removeItem("active_user_name");
+  window.sessionStorage.removeItem("active_user_lang");
+}
+
+export async function fetchDemoAccounts() {
+  const res = await fetch(`${BACKEND_BASE}/api/auth/demo-accounts`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Failed to fetch demo accounts");
+  return res.json();
+}
+
+export async function loginUser({ username, password, role = null }) {
+  const res = await fetch(`${BACKEND_BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password, role }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Invalid username or password");
+  }
+  return res.json();
 }
 
 export async function fetchHealth() {
@@ -31,18 +56,9 @@ export async function fetchHealth() {
   return res.json();
 }
 
-export async function updateApiKeys({ openai_api_key = "", gemini_api_key = "" }) {
-  const res = await fetch(`${BACKEND_BASE}/api/settings/keys`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ openai_api_key, gemini_api_key }),
-  });
-  if (!res.ok) throw new Error("Failed to save keys");
-  return res.json();
-}
-
-export async function fetchTasks() {
-  const res = await fetch(`${BACKEND_BASE}/api/tasks`, { cache: "no-store" });
+export async function fetchTasks(userId = "") {
+  const qs = userId ? `?user_id=${encodeURIComponent(userId)}` : "";
+  const res = await fetch(`${BACKEND_BASE}/api/tasks${qs}`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to fetch tasks");
   return res.json();
 }
@@ -52,14 +68,12 @@ export async function processVoiceTurn({
   transcript = "",
   audioBlob = null,
   languageHint = "",
-  simulateNoisyFloor = false,
   sessionId = "",
 }) {
   const formData = new FormData();
   formData.append("speaker_id", speakerId || "manager");
   if (transcript) formData.append("transcript", transcript);
   if (languageHint) formData.append("language_hint", languageHint);
-  formData.append("simulate_noisy_floor", String(Boolean(simulateNoisyFloor)));
   if (sessionId) formData.append("session_id", sessionId);
   if (audioBlob) {
     formData.append("audio", audioBlob, "capture.wav");
@@ -69,7 +83,10 @@ export async function processVoiceTurn({
     method: "POST",
     body: formData,
   });
-  if (!res.ok) throw new Error("Voice processing failed");
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Could not process your request");
+  }
   return res.json();
 }
 
@@ -79,17 +96,62 @@ export async function confirmDraftSession(payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!res.ok) throw new Error("Failed to confirm task draft");
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to save task");
+  }
   return res.json();
 }
 
-export async function patchTask(taskId, updates) {
-  const res = await fetch(`${BACKEND_BASE}/api/tasks/${taskId}`, {
+export async function patchTask(taskId, updates, userId = "") {
+  const qs = userId ? `?user_id=${encodeURIComponent(userId)}` : "";
+  const res = await fetch(`${BACKEND_BASE}/api/tasks/${taskId}${qs}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(updates),
   });
-  if (!res.ok) throw new Error("Failed to update task");
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to update task");
+  }
+  return res.json();
+}
+
+export async function fetchTaskComments(taskId, userId = "") {
+  const qs = userId ? `?user_id=${encodeURIComponent(userId)}` : "";
+  const res = await fetch(`${BACKEND_BASE}/api/tasks/${taskId}/comments${qs}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Failed to load comments");
+  }
+  return res.json();
+}
+
+export async function postTaskComment({
+  taskId,
+  userId,
+  message = "",
+  audioBlob = null,
+  languageHint = "",
+}) {
+  const formData = new FormData();
+  formData.append("user_id", userId);
+  if (message) formData.append("message", message);
+  if (languageHint) formData.append("language_hint", languageHint);
+  if (audioBlob) {
+    formData.append("audio", audioBlob, "comment.wav");
+  }
+
+  const res = await fetch(`${BACKEND_BASE}/api/tasks/${taskId}/comments`, {
+    method: "POST",
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Could not send comment");
+  }
   return res.json();
 }
 

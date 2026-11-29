@@ -6,13 +6,23 @@ services:
     container_name: voice_task_backend
     ports:
       - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - ./data:/app/data
-      - hf_cache:/root/.cache/huggingface
     environment:
       - DATABASE_URL=/app/data/workspace.db
-      - WHISPER_MODEL_SIZE=small
-      - WHISPER_COMPUTE_TYPE=int8
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=${GROQ_MODEL:-auto}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-openrouter/free}
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - PYTHONUNBUFFERED=1
     restart: unless-stopped
 
@@ -23,12 +33,12 @@ services:
     container_name: voice_task_frontend
     ports:
       - "3000:3000"
+    env_file:
+      - path: .env
+        required: false
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8000
       - INTERNAL_API_URL=http://backend:8000
     depends_on:
       - backend
     restart: unless-stopped
-
-volumes:
-  hf_cache:

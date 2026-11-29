@@ -1,113 +1,78 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, Cpu, Radio, Settings, Users, UserPlus } from "lucide-react";
+import { Bell, LogOut, Radio, Users } from "lucide-react";
 
 export default function StatusHeader({
-  activeUserId,
-  users = [],
-  onSelectUser,
-  health,
-  liveMeetingMode,
+  activeUser,
+  isManager = false,
+  liveMeetingMode = false,
   onToggleLiveMeeting,
-  onOpenSettings,
   alertCount = 0,
   onClearAlerts,
+  onLogout,
 }) {
-  const bannerText = health?.fallback_banner || "API key not set — using local fallback";
-  const engineText = health?.engine_banner || "Local Voice Engine Ready";
+  const roleLabel = isManager ? "Manager" : "Employee";
 
   return (
-    <>
-      <div className="banner-strip" role="status" aria-live="polite">
-        <span className="banner-pill">
-          <Cpu size={13} />
-          {bannerText}
-        </span>
-        <span className={`banner-pill ${health?.engine_status === "downloading" ? "amber" : ""}`}>
-          {engineText}
-        </span>
-      </div>
-
-      <header className="top-header">
+    <header className="top-header">
+      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+        <div
+          style={{
+            width: "42px",
+            height: "42px",
+            borderRadius: "12px",
+            background: isManager ? "#4f46e5" : "#059669",
+            color: "#ffffff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontWeight: 800,
+            fontSize: "14px",
+          }}
+        >
+          {activeUser?.avatar_tag || "VF"}
+        </div>
         <div>
-          <div className="brand-title">Voice Task PWA</div>
-          <div style={{ fontSize: "12px", color: "#555555" }}>
-            Active Profile: <strong>{activeUserId}</strong>
+          <div className="brand-title">VoiceFlow</div>
+          <div style={{ fontSize: "12.5px", color: "#64748b" }}>
+            <strong>{activeUser?.name || "User"}</strong> · {roleLabel} ·{" "}
+            <span>{(activeUser?.preferred_lang || "en").toUpperCase()}</span>
           </div>
         </div>
+      </div>
 
-        <div className="header-controls">
-          <select
-            aria-label="Switch Active User"
-            className="btn-flat"
-            value={activeUserId}
-            onChange={(e) => onSelectUser(e.target.value)}
-          >
-            {users.length > 0 ? (
-              users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({u.preferred_lang})
-                </option>
-              ))
-            ) : (
-              <>
-                <option value="manager">Vikram (Manager) (en)</option>
-                <option value="rahul">Rahul Sharma (hi)</option>
-                <option value="alex_m">Alex M. (en)</option>
-                <option value="alex_r">Alex R. (es)</option>
-              </>
-            )}
-          </select>
+      <div className="header-controls">
+        {isManager ? (
+          <>
+            <button
+              type="button"
+              className={`btn-flat ${liveMeetingMode ? "active" : ""}`}
+              onClick={onToggleLiveMeeting}
+            >
+              <Radio size={14} />
+              {liveMeetingMode ? "Meeting Listening: ON" : "Meeting Mode"}
+            </button>
 
-          <a
-            href="/?user=manager"
-            target="_blank"
-            rel="noreferrer"
-            className="btn-flat"
-          >
-            Open Manager View
-          </a>
+            <button type="button" className="btn-flat" onClick={onClearAlerts}>
+              <Bell size={14} />
+              Updates ({alertCount})
+            </button>
 
-          <a
-            href="/?user=rahul"
-            target="_blank"
-            rel="noreferrer"
-            className="btn-flat"
-          >
-            Open Worker View
-          </a>
+            <Link href="/roster" className="btn-flat">
+              <Users size={14} />
+              Team &amp; Invites
+            </Link>
+          </>
+        ) : (
+          <span className="pill-badge green">Employee Workspace</span>
+        )}
 
-          <button
-            type="button"
-            className={`btn-flat ${liveMeetingMode ? "active" : ""}`}
-            onClick={onToggleLiveMeeting}
-          >
-            <Radio size={14} />
-            {liveMeetingMode ? "Live Meeting: ON" : "Live Meeting Mode"}
-          </button>
-
-          <button type="button" className="btn-flat" onClick={onClearAlerts}>
-            <Bell size={14} />
-            Alerts ({alertCount})
-          </button>
-
-          <Link href="/roster" className="btn-flat">
-            <Users size={14} />
-            Team Roster
-          </Link>
-
-          <Link href="/join" className="btn-flat">
-            <UserPlus size={14} />
-            Join Code
-          </Link>
-
-          <button type="button" className="btn-flat" onClick={onOpenSettings}>
-            <Settings size={14} />
-            Settings
-          </button>
-        </div>
-      </header>
-    </>
+        <button type="button" className="btn-flat" onClick={onLogout}>
+          <LogOut size={14} />
+          Sign Out
+        </button>
+      </div>
+    </header>
   );
 }

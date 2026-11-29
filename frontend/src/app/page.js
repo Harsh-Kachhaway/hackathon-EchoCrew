@@ -1,315 +1,288 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, X } from "lucide-react";
-import StatusHeader from "../components/StatusHeader";
-import VoiceController from "../components/VoiceController";
-import ConfirmCard from "../components/ConfirmCard";
-import TaskBoard from "../components/TaskBoard";
-import SettingsDrawer from "../components/SettingsDrawer";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
-  confirmDraftSession,
-  fetchHealth,
-  fetchRoster,
-  fetchTasks,
+  ArrowRight,
+  Briefcase,
+  CheckCircle2,
+  KeyRound,
+  Mic,
+  ShieldCheck,
+  User,
+  UserPlus,
+} from "lucide-react";
+import {
+  fetchDemoAccounts,
   getActiveUserId,
-  patchTask,
-  processVoiceTurn,
-  setActiveUserId,
-  subscribeAlerts,
-  updateApiKeys,
+  loginUser,
+  setActiveSession,
 } from "../lib/api";
-import { speakFeedback } from "../lib/tts";
 
-export default function WorkspacePage() {
-  const [activeUserId, setUserState] = useState("manager");
-  const [users, setUsers] = useState([]);
-  const [tasks, setTasks] = useState([]);
-  const [health, setHealth] = useState(null);
-  const [liveMeetingMode, setLiveMeetingMode] = useState(false);
-  const [simulateNoisyFloor, setSimulateNoisyFloor] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [sessionState, setSessionState] = useState(null);
-  const [alerts, setAlerts] = useState([]);
-  const [lastTtsMessage, setLastTtsMessage] = useState("");
-  const missingAssigneeTimerRef = useRef(null);
+const FALLBACK_ACCOUNTS = [
+  {
+    id: "manager",
+    username: "manager",
+    password: "password123",
+    name: "Vikram (Manager)",
+    role: "manager",
+    preferred_lang: "en",
+  },
+  {
+    id: "rahul",
+    username: "rahul",
+    password: "password123",
+    name: "Rahul Sharma",
+    role: "worker",
+    preferred_lang: "hi",
+  },
+  {
+    id: "alex_m",
+    username: "alex_m",
+    password: "password123",
+    name: "Alex M.",
+    role: "worker",
+    preferred_lang: "en",
+  },
+  {
+    id: "alex_r",
+    username: "alex_r",
+    password: "password123",
+    name: "Alex R.",
+    role: "worker",
+    preferred_lang: "es",
+  },
+];
 
-  const loadAll = useCallback(async () => {
-    try {
-      const [hData, rData, tData] = await Promise.all([
-        fetchHealth().catch(() => null),
-        fetchRoster().catch(() => ({ users: [] })),
-        fetchTasks().catch(() => []),
-      ]);
-      if (hData) setHealth(hData);
-      if (rData?.users) setUsers(rData.users);
-      if (Array.isArray(tData)) setTasks(tData);
-    } catch (_) {
-      // Keep UI responsive during initial container boot
-    }
-  }, []);
-
-  useEffect(() => {
-    const initialUser = getActiveUserId();
-    setUserState(initialUser);
-    loadAll();
-
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-
-    if ("Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
-
-    const pollInterval = setInterval(loadAll, 5000);
-    return () => clearInterval(pollInterval);
-  }, [loadAll]);
+export default function LoginPage() {
+  const router = useRouter();
+  const [selectedRole, setSelectedRole] = useState("manager");
+  const [accounts, setAccounts] = useState(FALLBACK_ACCOUNTS);
+  const [username, setUsername] = useState("manager");
+  const [password, setPassword] = useState("password123");
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
-    const unsubscribe = subscribeAlerts((event) => {
-      if (!event || !event.type) return;
+    const existingId = getActiveUserId();
+    if (existingId) {
+      router.replace("/workspace");
+      return;
+    }
 
-      if (event.type === "task_created" || event.type === "task_updated" || event.type === "task_completed") {
-        setTasks((prev) => {
-          const idx = prev.findIndex((t) => t.id === event.data.id);
-          if (idx >= 0) {
-            const next = [...prev];
-            next[idx] = event.data;
-            return next;
-          }
-          return [event.data, ...prev];
-        });
-      }
-
-      if (event.type === "task_completed") {
-        const alertItem = {
-          id: `${event.data.id}-${Date.now()}`,
-          text: `Completed: "${event.data.title_en}" (${event.data.assignee_name})`,
-          urgent: true,
-        };
-        setAlerts((prev) => [alertItem, ...prev]);
-
-        if ("Notification" in window && Notification.permission === "granted") {
-          try {
-            new Notification("Task Completed", {
-              body: alertItem.text,
-            });
-          } catch (_) {
-            // Ignore browser notification errors
-          }
+    fetchDemoAccounts()
+      .then((data) => {
+        if (Array.isArray(data?.accounts) && data.accounts.length > 0) {
+          setAccounts(data.accounts);
         }
-      }
-    });
+      })
+      .catch(() => {});
+  }, [router]);
 
-    return () => unsubscribe();
-  }, []);
+  const roleAccounts = accounts.filter((a) =>
+    selectedRole === "manager" ? a.role === "manager" : a.role === "worker"
+  );
 
-  const handleSelectUser = (userId) => {
-    setUserState(userId);
-    setActiveUserId(userId);
+  const handleRoleSwitch = (role) => {
+    setSelectedRole(role);
+    setErrorMsg("");
+    const matches = accounts.filter((a) => a.role === role);
+    if (matches.length > 0) {
+      setUsername(matches[0].username || matches[0].id);
+      setPassword(matches[0].password || "password123");
+    }
   };
 
-  const handleConfirmDraft = useCallback(async (payload) => {
-    if (missingAssigneeTimerRef.current) {
-      clearTimeout(missingAssigneeTimerRef.current);
-      missingAssigneeTimerRef.current = null;
-    }
+  const handleSelectTester = (acct) => {
+    setUsername(acct.username || acct.id);
+    setPassword(acct.password || "password123");
+    setErrorMsg("");
+  };
 
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setErrorMsg("");
+    setLoading(true);
     try {
-      if (payload.action === "cancel") {
-        await confirmDraftSession({ session_id: payload.session_id, action: "cancel" });
-        setSessionState((prev) => (prev ? { ...prev, stage: "IDLE", draft: null } : null));
-        return;
-      }
-
-      const committedTask = await confirmDraftSession(payload);
-      setSessionState((prev) =>
-        prev
-          ? {
-              ...prev,
-              stage: "COMMITTED",
-              draft: null,
-              tts_message: "Task committed.",
-            }
-          : null
-      );
-      setTasks((prev) => {
-        const exists = prev.some((t) => t.id === committedTask.id);
-        return exists ? prev : [committedTask, ...prev];
+      const data = await loginUser({
+        username,
+        password,
+        role: selectedRole,
       });
-    } catch (_) {
-      // Ignore if session already expired
+      setActiveSession(data.user);
+      router.push("/workspace");
+    } catch (err) {
+      setErrorMsg(err.message || "Invalid username or password");
+    } finally {
+      setLoading(false);
     }
-  }, []);
-
-  const handleVoiceResult = useCallback(
-    (res) => {
-      setSessionState(res);
-
-      if (res.tts_message) {
-        setLastTtsMessage(res.tts_message);
-        speakFeedback(res.tts_message, res.detected_lang || "en");
-      }
-
-      if (missingAssigneeTimerRef.current) {
-        clearTimeout(missingAssigneeTimerRef.current);
-        missingAssigneeTimerRef.current = null;
-      }
-
-      // Missing assignee routes to Unassigned after 5 seconds of silence
-      if (
-        res.stage === "CLARIFYING" &&
-        res.clarification_type === "missing_assignee" &&
-        res.draft
-      ) {
-        missingAssigneeTimerRef.current = setTimeout(() => {
-          handleConfirmDraft({
-            session_id: res.session_id,
-            selected_assignee_id: null,
-            title_en: res.draft.title_en,
-            deadline: res.draft.deadline,
-            deadline_is_default: res.draft.deadline_is_default,
-            action: "confirm",
-          });
-        }, 5000);
-      }
-
-      if (res.stage === "COMMITTED") {
-        fetchTasks().then((list) => Array.isArray(list) && setTasks(list)).catch(() => {});
-      }
-    },
-    [handleConfirmDraft]
-  );
-
-  const handleAudioCaptured = useCallback(
-    async (wavBlob) => {
-      setSessionState((prev) => ({
-        ...(prev || {}),
-        stage: "TRANSCRIBING",
-      }));
-      const res = await processVoiceTurn({
-        speakerId: activeUserId,
-        audioBlob: wavBlob,
-        simulateNoisyFloor,
-        sessionId: sessionState?.session_id || "",
-      });
-      handleVoiceResult(res);
-    },
-    [activeUserId, simulateNoisyFloor, sessionState?.session_id, handleVoiceResult]
-  );
-
-  const handleTranscriptSubmit = useCallback(
-    async (text) => {
-      setSessionState((prev) => ({
-        ...(prev || {}),
-        stage: "PARSING",
-      }));
-      const res = await processVoiceTurn({
-        speakerId: activeUserId,
-        transcript: text,
-        simulateNoisyFloor,
-        sessionId: sessionState?.session_id || "",
-      });
-      handleVoiceResult(res);
-    },
-    [activeUserId, simulateNoisyFloor, sessionState?.session_id, handleVoiceResult]
-  );
-
-  const handleSelectCandidate = (candidate) => {
-    if (!sessionState?.draft) return;
-    const updatedDraft = {
-      ...sessionState.draft,
-      assignee_id: candidate.user_id,
-      assignee_name: candidate.name,
-    };
-    setSessionState({
-      ...sessionState,
-      stage: "CONFIRMING",
-      clarification_type: null,
-      clarification_prompt: null,
-      draft: updatedDraft,
-      tts_message: `Assigned to ${candidate.name}. Confirm?`,
-    });
-  };
-
-  const handleUpdateTask = async (taskId, updates) => {
-    const updated = await patchTask(taskId, updates);
-    setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
-  };
-
-  const handleSaveKeys = async (keys) => {
-    const status = await updateApiKeys(keys);
-    setHealth((prev) => ({ ...(prev || {}), ...status, fallback_banner: status.banner_text }));
-  };
-
-  const activeUser = users.find((u) => u.id === activeUserId) || {
-    id: activeUserId,
-    name: activeUserId,
-    preferred_lang: activeUserId === "rahul" ? "hi" : activeUserId === "alex_r" ? "es" : "en",
   };
 
   return (
-    <main className="app-shell">
-      <StatusHeader
-        activeUserId={activeUserId}
-        users={users}
-        onSelectUser={handleSelectUser}
-        health={health}
-        liveMeetingMode={liveMeetingMode}
-        onToggleLiveMeeting={() => setLiveMeetingMode((v) => !v)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        alertCount={alerts.length}
-        onClearAlerts={() => setAlerts([])}
-      />
+    <main className="login-shell">
+      <div className="login-wrapper">
+        <section className="login-hero">
+          <div>
+            <div className="login-brand-tag">
+              <Mic size={14} />
+              <span>VoiceFlow Team Assistant</span>
+            </div>
+            <h1>Speak once. Every teammate sees their task in their own language.</h1>
+            <p>
+              Built for busy managers and frontline employees. Assign work naturally by voice, track due times, and get instant completion updates.
+            </p>
 
-      {alerts.map((al) => (
-        <div key={al.id} className={`alert-box ${al.urgent ? "urgent" : ""}`}>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-            <Bell size={14} />
-            {al.text}
-          </span>
-          <button
-            type="button"
-            className="btn-flat"
-            onClick={() => setAlerts((prev) => prev.filter((item) => item.id !== al.id))}
+            <ul className="login-feature-list">
+              <li>
+                <CheckCircle2 size={16} />
+                <span>Manager view: assign tasks, manage team &amp; track progress</span>
+              </li>
+              <li>
+                <CheckCircle2 size={16} />
+                <span>Employee view: focused list of your tasks in your language</span>
+              </li>
+              <li>
+                <CheckCircle2 size={16} />
+                <span>Quick voice updates when a job is finished</span>
+              </li>
+              <li>
+                <CheckCircle2 size={16} />
+                <span>Real-time notifications across open sessions</span>
+              </li>
+            </ul>
+          </div>
+
+          <div style={{ fontSize: "12.5px", color: "rgba(255,255,255,0.75)", marginTop: "24px" }}>
+            Open two browser windows side-by-side to test Manager and Employee experiences at the same time.
+          </div>
+        </section>
+
+        <section className="login-card">
+          <div>
+            <div style={{ fontSize: "20px", fontWeight: 800 }}>Sign in to VoiceFlow</div>
+            <div style={{ fontSize: "13px", color: "#64748b", marginTop: "2px" }}>
+              Select Manager or Employee — test credentials are ready below.
+            </div>
+          </div>
+
+          <div className="role-tabs" role="tablist" aria-label="Account Role">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedRole === "manager"}
+              className={`role-tab ${selectedRole === "manager" ? "active" : ""}`}
+              onClick={() => handleRoleSwitch("manager")}
+            >
+              <Briefcase size={15} />
+              Manager
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedRole === "worker"}
+              className={`role-tab ${selectedRole === "worker" ? "active" : ""}`}
+              onClick={() => handleRoleSwitch("worker")}
+            >
+              <User size={15} />
+              Employee
+            </button>
+          </div>
+
+          <div className="demo-creds-box">
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                fontSize: "12px",
+                fontWeight: 700,
+                color: "#3730a3",
+              }}
+            >
+              <ShieldCheck size={14} />
+              <span>Easy Tester Accounts (Password: password123)</span>
+            </div>
+            <div className="demo-chip-list">
+              {roleAccounts.map((acct) => {
+                const acctUser = acct.username || acct.id;
+                const isSelected = username.toLowerCase() === acctUser.toLowerCase();
+                return (
+                  <button
+                    key={acct.id}
+                    type="button"
+                    className={`demo-chip ${isSelected ? "active" : ""}`}
+                    onClick={() => handleSelectTester(acct)}
+                  >
+                    {acct.name} ({acct.preferred_lang.toUpperCase()})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {errorMsg ? <div className="alert-box error">{errorMsg}</div> : null}
+
+          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <label style={{ fontSize: "13px", fontWeight: 600 }}>
+              Username
+              <input
+                type="text"
+                className="input-modern"
+                style={{ marginTop: "5px" }}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="manager or rahul"
+                required
+              />
+            </label>
+
+            <label style={{ fontSize: "13px", fontWeight: 600 }}>
+              Password
+              <input
+                type="text"
+                className="input-modern"
+                style={{ marginTop: "5px" }}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="password123"
+                required
+              />
+            </label>
+
+            <button
+              type="submit"
+              className="btn-primary"
+              style={{ marginTop: "4px", padding: "11px 16px" }}
+              disabled={loading}
+            >
+              <KeyRound size={15} />
+              {loading
+                ? "Signing in..."
+                : `Sign In as ${selectedRole === "manager" ? "Manager" : "Employee"}`}
+              <ArrowRight size={15} />
+            </button>
+          </form>
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              paddingTop: "10px",
+              borderTop: "1px solid #e2e8f0",
+              fontSize: "12.5px",
+              color: "#64748b",
+            }}
           >
-            <X size={12} />
-          </button>
-        </div>
-      ))}
-
-      <ConfirmCard
-        sessionState={sessionState}
-        onSelectCandidate={handleSelectCandidate}
-        onConfirm={handleConfirmDraft}
-        onCancel={(sid) => handleConfirmDraft({ session_id: sid, action: "cancel" })}
-      />
-
-      <TaskBoard
-        tasks={tasks}
-        activeUser={activeUser}
-        onUpdateTask={handleUpdateTask}
-      />
-
-      <VoiceController
-        stage={sessionState?.stage || "IDLE"}
-        noisyGuardrail={Boolean(sessionState?.noisy_guardrail_triggered)}
-        liveMeetingMode={liveMeetingMode}
-        simulateNoisyFloor={simulateNoisyFloor}
-        onToggleNoisyFloor={setSimulateNoisyFloor}
-        onAudioCaptured={handleAudioCaptured}
-        onTranscriptSubmit={handleTranscriptSubmit}
-        lastTtsMessage={lastTtsMessage}
-        onReplayTts={() => speakFeedback(lastTtsMessage, sessionState?.detected_lang || "en")}
-      />
-
-      <SettingsDrawer
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        onSaveKeys={handleSaveKeys}
-        statusInfo={health}
-      />
+            <span>Have a 6-digit invite code?</span>
+            <Link href="/join" className="btn-ghost btn-sm">
+              <UserPlus size={13} />
+              Join Team
+            </Link>
+          </div>
+        </section>
+      </div>
     </main>
   );
 }

@@ -1,8 +1,8 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "Voice Task PWA",
-  description: "Zero-key multilingual voice-first task capture and tracking PWA.",
+  title: "VoiceFlow — Multilingual Voice Task Workspace",
+  description: "Multilingual voice-first task capture, JSON formatting, and team tracking PWA.",
   manifest: "/manifest.json",
 };
 

@@ -37,11 +37,12 @@ async def find_assignee_candidates(db: aiosqlite.Connection, text: str) -> tuple
     cursor = await db.execute(query)
     rows = await cursor.fetchall()
 
-    cleaned_text = re.sub(r"[^\w\s]", " ", text.lower())
-    tokens = [t for t in cleaned_text.split() if len(t) > 1]
+    cleaned_text = re.sub(r"[^\w\s]", " ", text.lower()).strip()
+    all_tokens = cleaned_text.split()
+    tokens = [t for t in all_tokens if len(t) > 1]
     ngrams = set(tokens)
-    for i in range(len(tokens) - 1):
-        ngrams.add(f"{tokens[i]} {tokens[i + 1]}")
+    for i in range(len(all_tokens) - 1):
+        ngrams.add(f"{all_tokens[i]} {all_tokens[i + 1]}")
 
     best_by_user: dict[str, CandidateUser] = {}
 
@@ -50,14 +51,16 @@ async def find_assignee_candidates(db: aiosqlite.Connection, text: str) -> tuple
         if not alias:
             continue
 
-        # Direct substring/token match boost
-        direct_match = alias in cleaned_text or alias in ngrams
-        best_phrase_score = 1.0 if direct_match else 0.0
-
-        for phrase in ngrams:
-            score = _phonetic_similarity(alias, phrase)
-            if score > best_phrase_score:
-                best_phrase_score = score
+        # Direct whole-word/phrase match; multi-word aliases (e.g. "alex r") outrank 1-word matches
+        direct_match = bool(re.search(rf"\b{re.escape(alias)}\b", cleaned_text)) or (alias in ngrams)
+        if direct_match:
+            best_phrase_score = 1.0 if len(alias.split()) >= 2 else 0.82
+        else:
+            best_phrase_score = 0.0
+            for phrase in ngrams:
+                score = min(0.80, _phonetic_similarity(alias, phrase))
+                if score > best_phrase_score:
+                    best_phrase_score = score
 
         # Require reasonable relevance unless exact/phonetic match is strong
         if best_phrase_score < 0.58 and not direct_match:

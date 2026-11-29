@@ -15,6 +15,59 @@ async def get_db():
         await db.close()
 
 
+async def _ensure_auth_columns(db: aiosqlite.Connection):
+    cur = await db.execute("PRAGMA table_info(users)")
+    cols = {row[1] for row in await cur.fetchall()}
+    if "username" not in cols:
+        await db.execute("ALTER TABLE users ADD COLUMN username TEXT")
+    if "password" not in cols:
+        await db.execute("ALTER TABLE users ADD COLUMN password TEXT NOT NULL DEFAULT 'password123'")
+
+    # Backfill username for existing seeded users if NULL
+    await db.execute("UPDATE users SET username = id WHERE username IS NULL OR username = ''")
+
+
+async def _ensure_terminated_status_allowed(db: aiosqlite.Connection):
+    cur = await db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'")
+    row = await cur.fetchone()
+    if row and row[0] and "TERMINATED" not in row[0]:
+        await db.executescript(
+            """
+            PRAGMA foreign_keys=OFF;
+            CREATE TABLE tasks_new (
+                id TEXT PRIMARY KEY,
+                title_en TEXT NOT NULL,
+                title_local TEXT NOT NULL,
+                original_text TEXT NOT NULL,
+                translated_text TEXT NOT NULL,
+                source_lang TEXT NOT NULL DEFAULT 'en',
+                assignee_id TEXT,
+                created_by TEXT NOT NULL,
+                deadline TEXT NOT NULL,
+                deadline_is_default INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'IN_PROGRESS', 'COMPLETED', 'TERMINATED')),
+                confidence REAL NOT NULL DEFAULT 1.0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (assignee_id) REFERENCES users(id) ON DELETE SET NULL
+            );
+            INSERT INTO tasks_new SELECT * FROM tasks;
+            DROP TABLE tasks;
+            ALTER TABLE tasks_new RENAME TO tasks;
+            PRAGMA foreign_keys=ON;
+            """
+        )
+
+
+async def _ensure_comment_translation_columns(db: aiosqlite.Connection):
+    cur = await db.execute("PRAGMA table_info(task_comments)")
+    cols = {row[1] for row in await cur.fetchall()}
+    if "translated_text" not in cols:
+        await db.execute("ALTER TABLE task_comments ADD COLUMN translated_text TEXT NOT NULL DEFAULT ''")
+    if "target_lang" not in cols:
+        await db.execute("ALTER TABLE task_comments ADD COLUMN target_lang TEXT NOT NULL DEFAULT 'en'")
+
+
 async def init_db():
     db_dir = os.path.dirname(DB_PATH)
     if db_dir:
@@ -25,6 +78,8 @@ async def init_db():
             """
             CREATE TABLE IF NOT EXISTS users (
                 id TEXT PRIMARY KEY,
+                username TEXT UNIQUE,
+                password TEXT NOT NULL DEFAULT 'password123',
                 name TEXT NOT NULL,
                 role TEXT NOT NULL CHECK(role IN ('manager', 'worker')),
                 preferred_lang TEXT NOT NULL DEFAULT 'en',
@@ -52,11 +107,25 @@ async def init_db():
                 created_by TEXT NOT NULL,
                 deadline TEXT NOT NULL,
                 deadline_is_default INTEGER NOT NULL DEFAULT 0,
-                status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'IN_PROGRESS', 'COMPLETED')),
+                status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'IN_PROGRESS', 'COMPLETED', 'TERMINATED')),
                 confidence REAL NOT NULL DEFAULT 1.0,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 FOREIGN KEY (assignee_id) REFERENCES users(id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS task_comments (
+                id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                message TEXT NOT NULL,
+                original_text TEXT NOT NULL,
+                translated_text TEXT NOT NULL DEFAULT '',
+                source_lang TEXT NOT NULL DEFAULT 'en',
+                target_lang TEXT NOT NULL DEFAULT 'en',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             );
 
             CREATE TABLE IF NOT EXISTS invites (
@@ -70,6 +139,10 @@ async def init_db():
             """
         )
 
+        await _ensure_auth_columns(db)
+        await _ensure_terminated_status_allowed(db)
+        await _ensure_comment_translation_columns(db)
+
         cursor = await db.execute("SELECT COUNT(*) FROM users")
         count = (await cursor.fetchone())[0]
         if count > 0:
@@ -81,13 +154,13 @@ async def init_db():
         iso_now = now.isoformat()
 
         users = [
-            ("manager", "Vikram (Manager)", "manager", "en", "active", "VK"),
-            ("rahul", "Rahul Sharma", "worker", "hi", "active", "RS"),
-            ("alex_m", "Alex M.", "worker", "en", "active", "AM"),
-            ("alex_r", "Alex R.", "worker", "es", "active", "AR"),
+            ("manager", "manager", "password123", "Vikram (Manager)", "manager", "en", "active", "VK"),
+            ("rahul", "rahul", "password123", "Rahul Sharma", "worker", "hi", "active", "RS"),
+            ("alex_m", "alex_m", "password123", "Alex M.", "worker", "en", "active", "AM"),
+            ("alex_r", "alex_r", "password123", "Alex R.", "worker", "es", "active", "AR"),
         ]
         await db.executemany(
-            "INSERT INTO users (id, name, role, preferred_lang, status, avatar_tag) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO users (id, username, password, name, role, preferred_lang, status, avatar_tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             users,
         )
 

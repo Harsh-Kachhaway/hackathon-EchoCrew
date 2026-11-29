@@ -1,69 +1,102 @@
-import io
-import os
-import tempfile
-import numpy as np
-import soundfile as sf
-from faster_whisper import WhisperModel
-from app.config import config_manager
+import httpx
+from app.config import config_manager, is_key_set
 
 
-NOISY_MESSAGES = {
-    "hi": "Audio wasn't clear—could you repeat that? (आवाज़ साफ़ नहीं आई, कृपया दोबारा बोलें)",
-    "mr": "Audio wasn't clear—could you repeat that? (आवाज स्पष्ट आली नाही, पुन्हा सांगा)",
-    "ta": "Audio wasn't clear—could you repeat that? (ஆடியோ தெளிவாக இல்லை, மீண்டும் சொல்லவும்)",
-    "es": "Audio wasn't clear—could you repeat that? (El audio no fue claro, ¿puedes repetirlo?)",
-    "en": "Audio wasn't clear—could you repeat that?",
-}
+class CloudSTTEngine:
+    """
+    Universal Cloud STT engine (Groq Whisper, OpenAI Whisper, or Sarvam AI STT).
+    Never downloads local HuggingFace models or runs local Whisper/LLM weights.
+    """
 
-
-class LocalSTTEngine:
     def __init__(self):
-        self.model = None
-        self.status = "idle"  # idle | downloading | ready | error
+        self.status = "api_only"
         self.error_message = ""
 
     def status_banner(self) -> str:
-        if self.status == "downloading":
-            return "Downloading local STT/translation model..."
-        if self.status == "ready":
-            return "Local Voice Engine Ready"
-        if self.status == "error":
-            return f"Local STT warning (fallback active): {self.error_message}"
-        return "Local Voice Engine Ready (lazy init)"
+        if config_manager.has_stt_key:
+            return "Cloud STT API Active"
+        return "STT key not set — lightweight workaround active"
 
-    def ensure_loaded(self) -> WhisperModel | None:
-        if self.model is not None:
-            return self.model
+    def _transcribe_openai_compat(
+        self,
+        url: str,
+        api_key: str,
+        model: str,
+        source_tag: str,
+        audio_bytes: bytes,
+        language_hint: str | None,
+    ) -> dict:
+        data = {"model": model}
+        if language_hint in {"en", "hi", "mr", "ta", "es"}:
+            data["language"] = language_hint
+        files = {"file": ("capture.wav", audio_bytes, "audio/wav")}
+        headers = {"Authorization": f"Bearer {api_key}"}
 
-        self.status = "downloading"
         try:
-            model_size = config_manager.settings.whisper_model_size
-            compute_type = config_manager.settings.whisper_compute_type
-            os.makedirs("/root/.cache/huggingface", exist_ok=True)
-            self.model = WhisperModel(
-                model_size,
-                device="cpu",
-                compute_type=compute_type,
-            )
-            self.status = "ready"
-            self.error_message = ""
-            return self.model
+            with httpx.Client(timeout=25.0) as client:
+                resp = client.post(url, headers=headers, data=data, files=files)
+                resp.raise_for_status()
+                body = resp.json()
+            text = (body.get("text") or "").strip()
+            return {
+                "text": text,
+                "language": language_hint or "en",
+                "confidence": 0.94 if text else 0.35,
+                "noisy_guardrail_triggered": not bool(text),
+                "guardrail_message": "" if text else "Audio wasn't clear—could you repeat that?",
+                "stt_source": source_tag,
+            }
         except Exception as exc:
-            self.status = "error"
             self.error_message = str(exc)
-            return None
+            return {
+                "text": "",
+                "language": language_hint or "en",
+                "confidence": 0.0,
+                "noisy_guardrail_triggered": True,
+                "guardrail_message": f"STT API request failed ({source_tag}): {exc}",
+                "stt_source": f"{source_tag}_error",
+            }
 
-    def _estimate_audio_snr_confidence(self, audio_bytes: bytes) -> float:
+    def _transcribe_sarvam_api(self, audio_bytes: bytes, language_hint: str | None) -> dict:
+        api_key = config_manager.settings.sarvam_api_key
+        lang_map = {
+            "en": "en-IN",
+            "hi": "hi-IN",
+            "mr": "mr-IN",
+            "ta": "ta-IN",
+        }
         try:
-            data, _ = sf.read(io.BytesIO(audio_bytes), dtype="float32")
-            if data.size == 0:
-                return 0.25
-            rms = float(np.sqrt(np.mean(np.square(data))))
-            # Map very low RMS energy to low confidence (< 0.65)
-            score = min(0.96, max(0.35, rms * 14.0))
-            return round(score, 2)
-        except Exception:
-            return 0.78
+            files = {"file": ("capture.wav", audio_bytes, "audio/wav")}
+            data = {"language_code": lang_map.get(language_hint or "en", "unknown")}
+            headers = {"api-subscription-key": api_key}
+            with httpx.Client(timeout=25.0) as client:
+                resp = client.post(
+                    "https://api.sarvam.ai/speech-to-text",
+                    headers=headers,
+                    data=data,
+                    files=files,
+                )
+                resp.raise_for_status()
+                body = resp.json()
+            text = (body.get("transcript") or "").strip()
+            return {
+                "text": text,
+                "language": language_hint or "en",
+                "confidence": 0.92 if text else 0.35,
+                "noisy_guardrail_triggered": not bool(text),
+                "guardrail_message": "" if text else "Audio wasn't clear—could you repeat that?",
+                "stt_source": "sarvam_stt_api",
+            }
+        except Exception as exc:
+            self.error_message = str(exc)
+            return {
+                "text": "",
+                "language": language_hint or "en",
+                "confidence": 0.0,
+                "noisy_guardrail_triggered": True,
+                "guardrail_message": f"Sarvam STT API failed: {exc}",
+                "stt_source": "sarvam_error",
+            }
 
     def transcribe_bytes(
         self,
@@ -71,63 +104,51 @@ class LocalSTTEngine:
         language_hint: str | None = None,
         simulate_noisy_floor: bool = False,
     ) -> dict:
-        threshold = config_manager.settings.confidence_threshold
-        audio_conf = self._estimate_audio_snr_confidence(audio_bytes)
-
         if simulate_noisy_floor:
-            effective_conf = 0.42
             return {
                 "text": "",
                 "language": language_hint or "en",
-                "confidence": effective_conf,
+                "confidence": 0.42,
                 "noisy_guardrail_triggered": True,
-                "guardrail_message": NOISY_MESSAGES.get(
-                    language_hint or "en", NOISY_MESSAGES["en"]
-                ),
+                "guardrail_message": "Audio wasn't clear—could you repeat that?",
+                "stt_source": "guardrail",
             }
 
-        model = self.ensure_loaded()
-        if model is None:
-            return {
-                "text": "",
-                "language": language_hint or "en",
-                "confidence": 0.40,
-                "noisy_guardrail_triggered": True,
-                "guardrail_message": NOISY_MESSAGES["en"],
-            }
-
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=True) as tmp:
-            tmp.write(audio_bytes)
-            tmp.flush()
-            segments, info = model.transcribe(
-                tmp.name,
-                language=language_hint if language_hint in {"en", "hi", "ta", "es"} else None,
-                beam_size=3,
-                vad_filter=True,
+        s = config_manager.settings
+        groq_key = s.groq_api_key.strip() if is_key_set(s.groq_api_key) else (
+            s.llm_api_key.strip() if is_key_set(s.llm_api_key) and s.llm_api_key.strip().startswith("gsk_") else ""
+        )
+        if groq_key:
+            return self._transcribe_openai_compat(
+                url="https://api.groq.com/openai/v1/audio/transcriptions",
+                api_key=groq_key,
+                model="whisper-large-v3-turbo",
+                source_tag="groq_whisper_api",
+                audio_bytes=audio_bytes,
+                language_hint=language_hint,
             )
-            seg_list = list(segments)
 
-        text = " ".join(seg.text.strip() for seg in seg_list if seg.text.strip()).strip()
-        detected_lang = getattr(info, "language", None) or (language_hint or "en")
+        if is_key_set(s.openai_api_key):
+            return self._transcribe_openai_compat(
+                url="https://api.openai.com/v1/audio/transcriptions",
+                api_key=s.openai_api_key.strip(),
+                model="whisper-1",
+                source_tag="openai_whisper_api",
+                audio_bytes=audio_bytes,
+                language_hint=language_hint,
+            )
 
-        if seg_list:
-            avg_logprob = sum(s.avg_logprob for s in seg_list) / len(seg_list)
-            # avg_logprob near 0 is high confidence; <= -1.0 is low
-            prob_score = min(0.98, max(0.20, 1.0 + avg_logprob))
-            confidence = round(min(audio_conf, prob_score) if audio_conf < 0.65 else prob_score, 2)
-        else:
-            confidence = 0.30
+        if is_key_set(s.sarvam_api_key):
+            return self._transcribe_sarvam_api(audio_bytes, language_hint)
 
-        triggered = (confidence < threshold) or (not text)
         return {
-            "text": text,
-            "language": detected_lang,
-            "confidence": confidence,
-            "noisy_guardrail_triggered": triggered,
-            "guardrail_message": NOISY_MESSAGES.get(detected_lang, NOISY_MESSAGES["en"])
-            if triggered
-            else "",
+            "text": "",
+            "language": language_hint or "en",
+            "confidence": 0.0,
+            "noisy_guardrail_triggered": True,
+            "guardrail_message": "STT API key not set in .env — add GROQ_API_KEY, OPENAI_API_KEY, or SARVAM_API_KEY.",
+            "stt_source": "key_not_set",
         }
 
 
-stt_engine = LocalSTTEngine()
+stt_engine = CloudSTTEngine()

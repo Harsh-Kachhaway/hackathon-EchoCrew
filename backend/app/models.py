@@ -44,6 +44,34 @@ class TaskDraft(BaseModel):
     confidence: float = 0.9
 
 
+class FormattedTaskItem(BaseModel):
+    title_en: str
+    title_local: Optional[str] = None
+    target_lang: Optional[str] = None
+    assignee_mention: Optional[str] = None
+    deadline_text: Optional[str] = None
+
+
+class OpenRouterFormattedTurn(BaseModel):
+    intent: Literal["create_task", "complete_task", "clarify"] = "create_task"
+    detected_lang: str = "en"
+    tasks: list[FormattedTaskItem] = Field(default_factory=list)
+    raw_transcript: str = ""
+
+
+class JsonFormatRequest(BaseModel):
+    transcript: str
+    language_hint: Optional[str] = None
+    speaker_id: str = "manager"
+
+
+class JsonFormatResponse(BaseModel):
+    status: Literal["llm_api", "openrouter", "key_not_set", "fallback_error"]
+    message: str
+    model: Optional[str] = None
+    formatted: OpenRouterFormattedTurn
+
+
 class VoiceProcessResponse(BaseModel):
     session_id: str
     stage: GraphStage
@@ -56,7 +84,11 @@ class VoiceProcessResponse(BaseModel):
     clarification_prompt: Optional[str] = None
     candidates: list[CandidateUser] = Field(default_factory=list)
     draft: Optional[TaskDraft] = None
-    auto_commit_seconds: int = 4
+    additional_drafts: list[TaskDraft] = Field(default_factory=list)
+    auto_commit_seconds: int = 0
+    stt_source: str = "local_workaround (key not set)"
+    formatting_source: str = "local_fallback (key not set)"
+    formatted_json: Optional[OpenRouterFormattedTurn] = None
 
 
 class ConfirmDraftRequest(BaseModel):
@@ -74,7 +106,7 @@ class TaskUpdateRequest(BaseModel):
     assignee_id: Optional[str] = None
     deadline: Optional[str] = None
     deadline_is_default: Optional[bool] = None
-    status: Optional[Literal["PENDING", "IN_PROGRESS", "COMPLETED"]] = None
+    status: Optional[Literal["PENDING", "IN_PROGRESS", "COMPLETED", "TERMINATED"]] = None
 
 
 class AliasCreateRequest(BaseModel):
@@ -93,6 +125,7 @@ class InviteClaimRequest(BaseModel):
     preferred_lang: str = "hi"
 
 
-class ApiKeysUpdateRequest(BaseModel):
-    openai_api_key: str = ""
-    gemini_api_key: str = ""
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+    role: Optional[Literal["manager", "worker"]] = None
