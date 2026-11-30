@@ -22,11 +22,28 @@ The application runs with a single Docker Compose command and boots straight to 
 
 ## Quick Start
 
+### Prerequisites
+
+Before running EchoCrew on a fresh machine, make sure you have:
+
+- **Docker** with **Docker Compose v2** installed and running (Docker Desktop on Windows/macOS, or Docker Engine + Compose plugin on Linux)
+- **Git** to clone or download the repository
+- **Internet connection** for the first-time Docker build (to pull base images and install Python/Node packages)
+- **Available local ports:** `3000` (frontend) and `8000` (backend)
+- **A modern web browser** (Chrome, Edge, or Firefox) opened on `http://localhost:3000` (microphone recording requires `localhost` or HTTPS)
+- **Optional:** An API key for a supported LLM and/or Speech-to-Text provider in `.env`
+
 ### Start with Docker Compose (Recommended)
 
 ```bash
 docker compose up --build
 ```
+
+**Expected Startup Time:**
+
+- **First-time fresh build:** About **3 to 4 minutes** (observed ~190s to build both images cleanly without cache, plus downloading base layers depending on your internet speed).
+- **Container creation and launch:** About **1 to 2 seconds** after images are built.
+- **Subsequent restarts (`docker compose up`):** A few seconds using cached images.
 
 - **Web App (Login & Workspace):** `http://localhost:3000`
 - **Backend API & Swagger Docs:** `http://localhost:8000/docs`
