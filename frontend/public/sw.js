@@ -1,4 +1,4 @@
-const CACHE_NAME = "voice-task-pwa-v1";
+const CACHE_NAME = "echocrew-v1";
 const CORE_ASSETS = ["/", "/roster", "/join", "/manifest.json"];
 
 self.addEventListener("install", (event) => {

@@ -1,6 +1,6 @@
-# VoiceFlow — Multilingual Voice Task Workspace
+# EchoCrew — Multilingual Voice Task Workspace
 
-VoiceFlow is a full-stack Progressive Web App (PWA) for assigning, translating, and tracking tasks across multilingual teams. A manager can speak or type instructions once—even in mixed languages or compound sentences—and the system splits the work into individual tasks, resolves nicknames or partial names, translates each task into the assigned employee's preferred language, and updates all open sessions in real time.
+EchoCrew is a full-stack Progressive Web App (PWA) for assigning, translating, and tracking tasks across multilingual teams. A manager can speak or type instructions once—even in mixed languages or compound sentences—and the system splits the work into individual tasks, resolves nicknames or partial names, translates each task into the assigned employee's preferred language, and updates all open sessions in real time.
 
 The application runs with a single Docker Compose command and boots straight to its main login screen even when no `.env` file or API keys are present.
 
@@ -58,6 +58,7 @@ The home page (`/`) is a role-based login screen with pre-filled tester accounts
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Manager | Vikram (Manager) | `manager` | `password123` | English (`en`) | `manager`, `boss`, `vikram` |
 | Employee | Rahul Sharma | `rahul` | `password123` | Hindi (`hi`) | `rahul`, `intern`, `chotu`, `rahul bhai` |
+| Employee | Priya Patil | `priya` | `password123` | Marathi (`mr`) | `priya`, `priya tai`, `lead` |
 | Employee | Alex M. | `alex_m` | `password123` | English (`en`) | `alex`, `alex m` |
 | Employee | Alex R. | `alex_r` | `password123` | Spanish (`es`) | `alex`, `alex r` |
 

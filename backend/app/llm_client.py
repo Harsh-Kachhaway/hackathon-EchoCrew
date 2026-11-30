@@ -150,7 +150,7 @@ async def _call_single_provider(
     }
     if provider_name == "openrouter":
         headers["HTTP-Referer"] = "http://localhost:3000"
-        headers["X-Title"] = "VoiceFlow Task Workspace"
+        headers["X-Title"] = "EchoCrew"
 
     payload: dict = {
         "model": model_name,

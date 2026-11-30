@@ -38,6 +38,14 @@ const FALLBACK_ACCOUNTS = [
     preferred_lang: "hi",
   },
   {
+    id: "priya",
+    username: "priya",
+    password: "password123",
+    name: "Priya Patil",
+    role: "worker",
+    preferred_lang: "mr",
+  },
+  {
     id: "alex_m",
     username: "alex_m",
     password: "password123",
@@ -124,9 +132,9 @@ export default function LoginPage() {
       <div className="login-wrapper">
         <section className="login-hero">
           <div>
-            <div className="login-brand-tag">
-              <Mic size={14} />
-              <span>VoiceFlow Team Assistant</span>
+            <div className="login-brand-tag" style={{ gap: "10px", padding: "6px 14px 6px 8px" }}>
+              <img src="/logo.svg" alt="EchoCrew logo" width="22" height="22" style={{ borderRadius: "6px" }} />
+              <span>EchoCrew Team Assistant</span>
             </div>
             <h1>Speak once. Every teammate sees their task in their own language.</h1>
             <p>
@@ -160,7 +168,10 @@ export default function LoginPage() {
 
         <section className="login-card">
           <div>
-            <div style={{ fontSize: "20px", fontWeight: 800 }}>Sign in to VoiceFlow</div>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <img src="/logo.svg" alt="EchoCrew logo" width="28" height="28" style={{ borderRadius: "8px" }} />
+              <div style={{ fontSize: "20px", fontWeight: 800 }}>Sign in to EchoCrew</div>
+            </div>
             <div style={{ fontSize: "13px", color: "#64748b", marginTop: "2px" }}>
               Select Manager or Employee — test credentials are ready below.
             </div>

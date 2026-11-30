@@ -17,24 +17,15 @@ export default function StatusHeader({
   return (
     <header className="top-header">
       <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-        <div
-          style={{
-            width: "42px",
-            height: "42px",
-            borderRadius: "12px",
-            background: isManager ? "#4f46e5" : "#059669",
-            color: "#ffffff",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontWeight: 800,
-            fontSize: "14px",
-          }}
-        >
-          {activeUser?.avatar_tag || "VF"}
-        </div>
+        <img
+          src="/logo.svg"
+          alt="EchoCrew logo"
+          width="42"
+          height="42"
+          style={{ borderRadius: "12px", flexShrink: 0 }}
+        />
         <div>
-          <div className="brand-title">VoiceFlow</div>
+          <div className="brand-title">EchoCrew</div>
           <div style={{ fontSize: "12.5px", color: "#64748b" }}>
             <strong>{activeUser?.name || "User"}</strong> · {roleLabel} ·{" "}
             <span>{(activeUser?.preferred_lang || "en").toUpperCase()}</span>
